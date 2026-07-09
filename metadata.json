@@ -1,0 +1,6 @@
+{
+  "name": "Nexus Hub",
+  "description": "AI-Powered Digital Workspace for Students, Developers & Professionals",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
