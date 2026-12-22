@@ -191,17 +191,101 @@ object GeminiClient {
                 🎯 *Milestone Goal:* Earn your CompTIA Security+ or PJPT (Practical Junior Penetration Tester) within 6 months.
             """.trimIndent()
 
+            lowerPrompt.contains("medical") || lowerPrompt.contains("mbbs") || lowerPrompt.contains("nursing") || lowerPrompt.contains("pharma") -> """
+                🩺 **Medical & Healthcare Study Roadmap**
+
+                *   **Phase 1: Pre-Clinical Foundations**
+                    *   Prioritize **Anatomy**, **Physiology**, and **Biochemistry** with visual diagrams and flashcards.
+                    *   Use *Osmosis* and *PubMed* for high-yield concept retention.
+                *   **Phase 2: Para-Clinical Core**
+                    *   Build daily spaced-repetition decks for **Pathology**, **Pharmacology**, and **Microbiology**.
+                *   **Phase 3: Clinical Integration**
+                    *   Link every textbook chapter to real patient cases, lab reports, and differential diagnoses.
+                *   **Phase 4: Exam & Viva Mastery**
+                    *   Practice timed MCQs weekly and maintain a quick-revision drug/formula sheet.
+            """.trimIndent()
+
+            lowerPrompt.contains("engineering") || lowerPrompt.contains("b.tech") || lowerPrompt.contains("gate") -> """
+                ⚙️ **Core Engineering & GATE Roadmap**
+
+                *   **Step 1: Fundamentals & Maths**
+                    *   Lock down Engineering Mathematics and branch core theory using **NPTEL** and **MIT OCW**.
+                *   **Step 2: Hands-On Labs & CAD/Simulations**
+                    *   Build at least 2 mini-projects per semester using domain tools (CAD, MATLAB, SPICE, or Git).
+                *   **Step 3: Competitive Edge (GATE / PSU / Core)**
+                    *   Solve previous 10 years' GATE questions topic-by-topic with an error log.
+                *   **Step 4: Internships & Portfolio**
+                    *   Document labs, prototypes, and industrial training cleanly on your resume.
+            """.trimIndent()
+
+            lowerPrompt.contains("data science") || lowerPrompt.contains("machine learning") || lowerPrompt.contains("ai ") -> """
+                🤖 **AI & Data Science Roadmap**
+
+                *   **Weeks 1–4: Math & Python Core**
+                    *   Learn Python, NumPy, Pandas, SQL, Linear Algebra, and Probability.
+                *   **Weeks 5–8: Analytics & Visualization**
+                    *   Build dashboards and exploratory data analyses on **Kaggle** datasets.
+                *   **Weeks 9–14: Machine Learning & Deep Learning**
+                    *   Master Scikit-learn, PyTorch, NLP, Computer Vision, and evaluation metrics.
+                *   **Weeks 15–18: Generative AI & Deployment**
+                    *   Fine-tune open models via **Hugging Face**, add RAG/prompt workflows, and deploy an end-to-end app.
+            """.trimIndent()
+
+            lowerPrompt.contains("commerce") || lowerPrompt.contains("ca ") || lowerPrompt.contains("finance") || lowerPrompt.contains("account") -> """
+                📈 **Commerce, CA & Finance Roadmap**
+
+                *   **Pillar 1: Core Accounting & Taxation**
+                    *   Master financial statements, GST, income tax provisions, and reconciliation drills.
+                *   **Pillar 2: Corporate Law & Audit**
+                    *   Prepare concise section-number flashcards and case-study summaries.
+                *   **Pillar 3: Practical Modeling & Tools**
+                    *   Build fluency in Excel, financial modeling, ratio analysis, and Tally/ERP.
+                *   **Pillar 4: Mock Papers & Revisions**
+                    *   Solve ICAI RTPs / past papers under strict exam timing and review weak chapters weekly.
+            """.trimIndent()
+
+            lowerPrompt.contains("law") || lowerPrompt.contains("clat") || lowerPrompt.contains("judiciary") || lowerPrompt.contains("llb") -> """
+                ⚖️ **Law, CLAT & Judiciary Roadmap**
+
+                *   **Foundation:** Study Constitutional Law, Contracts, Torts, and Criminal Law bare acts deeply.
+                *   **Case Reading:** Summarize landmark judgments on **Indian Kanoon** or **Cornell LII** (Facts, Issue, Holding).
+                *   **Writing & Advocacy:** Practice IRAC legal writing, moot court memorials, and drafting weekly.
+                *   **Current Updates:** Track Supreme Court rulings and statutory amendments daily.
+            """.trimIndent()
+
+            lowerPrompt.contains("design") || lowerPrompt.contains("ui/ux") || lowerPrompt.contains("architecture") -> """
+                🎨 **Design & Architecture Portfolio Roadmap**
+
+                *   **Basics:** Master typography, spacing, color theory, grid systems, and Design Thinking.
+                *   **Tooling:** Build fluency in **Figma** (for UI/UX) or AutoCAD / Blender / SketchUp (for Arch/3D).
+                *   **Case Studies:** Publish 3 detailed problem-to-solution case studies on **Behance** or your portfolio.
+                *   **Critique Loop:** Recreate 1 great layout/structure per week and gather peer feedback.
+            """.trimIndent()
+
+            lowerPrompt.contains("competitive") || lowerPrompt.contains("upsc") || lowerPrompt.contains("neet") || lowerPrompt.contains("jee") -> """
+                🏆 **90-Day Competitive Exam Strategy**
+
+                *   **Days 1–45: Syllabus & Concept Mastery**
+                    *   Complete NCERT/standard books with daily active-recall notes and subject rotation.
+                *   **Days 46–70: Practice & Error Log**
+                    *   Take topic-wise tests every 2 days; log every mistake and revise formulas daily.
+                *   **Days 71–90: Full Mock Simulation**
+                    *   Attempt timed full-length mocks, analyze accuracy vs. speed, and avoid new heavy topics.
+            """.trimIndent()
+
             else -> """
                 👋 **Welcome to your Nexus Hub AI Assistant!**
 
-                I am powered by Gemini 2.5 Pro and 3.5 Flash, trained to help you succeed. Here are some things you can ask me:
-                
-                *   "Create a 4-day revision schedule for my Operating Systems exam."
-                *   "I want to become a Full Stack Developer. Provide a roadmap."
-                *   "How should I start learning Cybersecurity and ethical hacking?"
-                *   "Explain the core components of an index in MongoDB."
-                
-                I am fully aware of your selected **Workspace Mode** and will tailor all recommendations to help reduce context switching. Let's build something great today!
+                I cover all **20 educational domains & 200+ field types** inside Nexus Hub. Try asking me for:
+
+                *   "Create a high-yield study roadmap for Medical (MBBS / Nursing / Pharmacy)."
+                *   "Provide a semester-wise roadmap for core Engineering & GATE."
+                *   "Create a practical AI, Machine Learning, and Data Science roadmap."
+                *   "Create a clear preparation roadmap for Commerce, CA, and Finance."
+                *   "Create a roadmap for Law (LLB / CLAT / Judiciary)."
+                *   "Create a 90-day competitive exam preparation schedule (JEE/NEET/UPSC)."
+
+                I am fully aware of your selected **Educational Domain & Field Specialization** and tailor recommendations accordingly!
             """.trimIndent()
         }
     }

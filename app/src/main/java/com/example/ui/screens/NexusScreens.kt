@@ -132,8 +132,12 @@ fun DashboardScreen(viewModel: NexusViewModel, onNavigate: (String) -> Unit) {
             }
         }
 
-        // Workspace Fast-Switcher segmented row
-        WorkspaceSelectorRow(selectedMode = currentMode, onModeSelected = { viewModel.setWorkspaceMode(it) })
+        // Workspace Fast-Switcher segmented row across all Educational Domains
+        WorkspaceSelectorRow(
+            selectedMode = currentMode,
+            onModeSelected = { viewModel.setWorkspaceMode(it) },
+            onExploreAll = { onNavigate("domains") }
+        )
 
         // Command Palette style search bar
         OutlinedTextField(
@@ -200,40 +204,55 @@ fun DashboardScreen(viewModel: NexusViewModel, onNavigate: (String) -> Unit) {
 }
 
 @Composable
-fun WorkspaceSelectorRow(selectedMode: String, onModeSelected: (String) -> Unit) {
-    val modes = listOf("Study", "Coding", "Placement", "Cybersecurity", "Freelancing")
+fun WorkspaceSelectorRow(
+    selectedMode: String,
+    onModeSelected: (String) -> Unit,
+    onExploreAll: () -> Unit = {}
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        modes.forEach { mode ->
-            val isSelected = mode == selectedMode
+        Button(
+            onClick = onExploreAll,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AccentPurple,
+                contentColor = Color.White
+            ),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, AccentBlue.copy(alpha = 0.5f)),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.testTag("explore_all_domains_button")
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Default.Category, contentDescription = "All Domains", modifier = Modifier.size(16.dp))
+                Text(text = "All Fields", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        EducationalDomains.all.forEach { domain ->
+            val isSelected = domain.id == selectedMode
             Button(
-                onClick = { onModeSelected(mode) },
+                onClick = { onModeSelected(domain.id) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isSelected) AccentBlue else CardBackground,
-                    contentColor = if (isSelected) Color(0xFF381E72) else Color(0xFFCAC4D0)
+                    containerColor = if (isSelected) domain.accentColor else CardBackground,
+                    contentColor = if (isSelected) Color(0xFF1C1B1F) else Color(0xFFCAC4D0)
                 ),
                 shape = RoundedCornerShape(24.dp),
                 border = if (!isSelected) BorderStroke(1.dp, BorderColor) else null,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("workspace_tab_$mode")
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("workspace_tab_${domain.id.lowercase().replace(" ", "_")}")
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Icon(
-                        imageVector = when (mode) {
-                            "Study" -> Icons.Default.School
-                            "Coding" -> Icons.Default.Code
-                            "Placement" -> Icons.Default.BusinessCenter
-                            "Cybersecurity" -> Icons.Default.Security
-                            else -> Icons.Default.Payments
-                        },
-                        contentDescription = mode,
+                        imageVector = domain.icon,
+                        contentDescription = domain.title,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text(text = mode, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(text = domain.id, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -320,6 +339,9 @@ fun DashboardWidgetsSection(
     // Calculate maximum streak from habits or generic active streak
     val currentStreak = if (habits.isNotEmpty()) habits.maxOf { it.streak } else 12
 
+    val selectedSubField by viewModel.selectedSubField.collectAsState()
+    val activeDomain = EducationalDomains.get(mode)
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         
         // --- Bento Row 1: Workspace Switcher (4 cols) & AI Quick-Action (2 cols) ---
@@ -331,8 +353,9 @@ fun DashboardWidgetsSection(
             Card(
                 modifier = Modifier
                     .weight(1.8f) // 4 columns relative weight
-                    .height(130.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFD0BCFF)),
+                    .height(130.dp)
+                    .clickable { onNavigate("domains") },
+                colors = CardDefaults.cardColors(containerColor = activeDomain.accentColor),
                 shape = RoundedCornerShape(24.dp)
             ) {
                 Column(
@@ -347,41 +370,36 @@ fun DashboardWidgetsSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Active Workspace",
-                            fontSize = 10.sp,
+                            text = if (selectedSubField.isNotBlank()) selectedSubField.uppercase() else "ACTIVE DOMAIN",
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF381E72),
-                            letterSpacing = 1.sp
+                            color = Color(0xFF1C1B1F),
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = when (mode) {
-                                "Study" -> "📚"
-                                "Coding" -> "⚡"
-                                "Placement" -> "💼"
-                                "Cybersecurity" -> "🛡️"
-                                else -> "💰"
-                            },
+                            text = activeDomain.emoji,
                             fontSize = 18.sp
                         )
                     }
                     Column {
                         Text(
-                            text = mode,
-                            fontSize = 24.sp,
+                            text = activeDomain.title,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF381E72)
+                            color = Color(0xFF1C1B1F),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = when (mode) {
-                                "Study" -> "Notebook • Attendance • GPA"
-                                "Coding" -> "GitHub • LeetCode • StackOverflow"
-                                "Placement" -> "Resume • Interview • Pipeline"
-                                "Cybersecurity" -> "THM • HTB • OWASP"
-                                else -> "Freelance • Notion • Trello"
-                            },
+                            text = activeDomain.tagline,
                             fontSize = 11.sp,
-                            color = Color(0xFF381E72).copy(alpha = 0.8f),
-                            fontWeight = FontWeight.Medium
+                            color = Color(0xFF1C1B1F).copy(alpha = 0.8f),
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -420,6 +438,36 @@ fun DashboardWidgetsSection(
                         letterSpacing = 1.sp
                     )
                 }
+            }
+        }
+
+        // Sub-Field Specialization Quick Chips for active domain
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            activeDomain.subFields.forEach { field ->
+                val isSelectedField = selectedSubField == field
+                FilterChip(
+                    selected = isSelectedField,
+                    onClick = { viewModel.setSelectedSubField(field) },
+                    label = { Text(field, fontSize = 11.sp, fontWeight = if (isSelectedField) FontWeight.Bold else FontWeight.Medium) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = CardBackground,
+                        labelColor = Color(0xFFCAC4D0),
+                        selectedContainerColor = activeDomain.accentColor,
+                        selectedLabelColor = Color(0xFF1C1B1F)
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelectedField,
+                        borderColor = BorderColor
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                )
             }
         }
 
@@ -621,18 +669,11 @@ fun DashboardWidgetsSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val nextActionText = when (mode) {
-                        "Study" -> "Next: Math Exam @ 3 PM"
-                        "Coding" -> "Next: PR Review @ 11 AM"
-                        "Placement" -> "Next: Resume Mock @ 4 PM"
-                        "Cybersecurity" -> "Next: CTF Challenge @ 8 PM"
-                        else -> "Next: Client Demo @ 2 PM"
-                    }
                     Text(
-                        text = nextActionText,
+                        text = activeDomain.nextActionHint,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD0BCFF),
+                        color = activeDomain.accentColor,
                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -692,38 +733,14 @@ fun ResourceLibraryScreen(viewModel: NexusViewModel) {
     val favorites by viewModel.favoriteResources.collectAsState()
     var selectedCategory by remember { mutableStateOf("All") }
 
-    val categories = listOf("All", "AI", "Development", "Cybersecurity", "Learning", "Freelancing", "Productivity")
+    val categories = EducationalDomains.resourceCategories
 
-    // Master list of SaaS/Digital Workspace resources
-    val resources = listOf(
-        ResourceItem("ChatGPT", "https://chatgpt.com", "AI", "OpenAI conversational chatbot for general Q&A."),
-        ResourceItem("Gemini", "https://gemini.google.com", "AI", "Google's flagship multimodal assistant built on high-reasoning models."),
-        ResourceItem("Claude", "https://claude.ai", "AI", "Anthropic's advanced model specialized in coding and text generation."),
-        ResourceItem("Perplexity", "https://perplexity.ai", "AI", "Conversational search engine delivering citations in real-time."),
-        
-        ResourceItem("GitHub", "https://github.com", "Development", "Central repository hub for code coordination and version control."),
-        ResourceItem("GitLab", "https://gitlab.com", "Development", "Complete DevOps platform supporting continuous CI/CD integration."),
-        ResourceItem("Stack Overflow", "https://stackoverflow.com", "Development", "Q&A hub for developers to fix bugs and build modules."),
-        ResourceItem("Docker Hub", "https://hub.docker.com", "Development", "Container runtime images directory for local orchestration."),
-        
-        ResourceItem("OWASP Top 10", "https://owasp.org", "Cybersecurity", "Standard awareness document for web application security vulnerabilities."),
-        ResourceItem("TryHackMe", "https://tryhackme.com", "Cybersecurity", "Interactive labs for network scanning, escalation, & pen testing."),
-        ResourceItem("Hack The Box", "https://hackthebox.com", "Cybersecurity", "Advanced capture-the-flag (CTF) challenges for hacking practice."),
-        ResourceItem("Kali Tools Docs", "https://www.kali.org/tools/", "Cybersecurity", "Complete references for terminal pentesting tools."),
-
-        ResourceItem("Coursera", "https://coursera.org", "Learning", "Academic degrees & specialized certifications from top schools."),
-        ResourceItem("LeetCode", "https://leetcode.com", "Learning", "Practice coding puzzles for engineering interview preparation."),
-        ResourceItem("HackerRank", "https://hackerrank.com", "Learning", "Take skill tests and solve algorithmic challenges for job listings."),
-        ResourceItem("GeeksforGeeks", "https://geeksforgeeks.org", "Learning", "Comprehensive repository of CS theories and code snippets."),
-
-        ResourceItem("Upwork", "https://upwork.com", "Freelancing", "Bidding platform for high-end professional contract work."),
-        ResourceItem("Fiverr", "https://fiverr.com", "Freelancing", "Gigs platform to display specific service offerings to buyers."),
-        ResourceItem("Freelancer", "https://freelancer.com", "Freelancing", "Global competitive marketplace for multi-disciplinary projects."),
-
-        ResourceItem("Gmail", "https://gmail.com", "Productivity", "Fast professional email communication workspace."),
-        ResourceItem("Notion", "https://notion.so", "Productivity", "All-in-one customizable collaborative workspace for docs & tables."),
-        ResourceItem("Trello", "https://trello.com", "Productivity", "Visual kanban board for progress staging of projects.")
-    )
+    // Master list of curated resources across all educational domains
+    val resources = remember {
+        EducationalDomains.curatedResources.map {
+            ResourceItem(it.title, it.url, it.category, it.desc)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -750,7 +767,7 @@ fun ResourceLibraryScreen(viewModel: NexusViewModel) {
                     label = { Text(cat) },
                     colors = FilterChipDefaults.filterChipColors(
                         labelColor = Color.LightGray,
-                        selectedLabelColor = Color.White,
+                        selectedLabelColor = Color(0xFF21005D),
                         selectedContainerColor = AccentBlue
                     ),
                     modifier = Modifier.testTag("resource_filter_$cat")
@@ -813,12 +830,16 @@ data class ResourceItem(val title: String, val url: String, val category: String
 @Composable
 fun NotesScreen(viewModel: NexusViewModel) {
     val notes by viewModel.notes.collectAsState()
+    val activeMode by viewModel.workspaceMode.collectAsState()
     var noteTitle by remember { mutableStateOf("") }
     var noteContent by remember { mutableStateOf("") }
-    var noteNotebook by remember { mutableStateOf("General") }
+    var noteNotebook by remember(activeMode) { mutableStateOf(activeMode) }
 
     var selectedNotebook by remember { mutableStateOf("All") }
-    val notebooks = listOf("All", "Study", "Coding", "Freelancing", "General")
+    val notebookOptions = remember {
+        EducationalDomains.all.map { it.id } + "General"
+    }
+    val notebooks = remember { listOf("All") + notebookOptions }
 
     Column(
         modifier = Modifier
@@ -885,25 +906,28 @@ fun NotesScreen(viewModel: NexusViewModel) {
                     )
                 )
                 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Notebook:", color = Color.LightGray, fontSize = 12.sp)
-                        val nbOpts = listOf("Study", "Coding", "Freelancing", "General")
-                        nbOpts.forEach { opt ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Notebook Domain:", color = Color.LightGray, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        notebookOptions.forEach { opt ->
                             val isChosen = opt == noteNotebook
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isChosen) AccentPurple else BorderColor)
-                                    .clickable { noteNotebook = opt }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(opt, color = Color.White, fontSize = 10.sp)
-                            }
+                            FilterChip(
+                                selected = isChosen,
+                                onClick = { noteNotebook = opt },
+                                label = { Text(opt, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = BorderColor.copy(alpha = 0.5f),
+                                    labelColor = Color.White,
+                                    selectedContainerColor = AccentPurple,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
                         }
                     }
 
@@ -916,9 +940,11 @@ fun NotesScreen(viewModel: NexusViewModel) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                        modifier = Modifier.testTag("save_note_button")
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .testTag("save_note_button")
                     ) {
-                        Text("Save")
+                        Text("Save", color = Color(0xFF21005D), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1077,25 +1103,29 @@ fun TasksScreen(viewModel: NexusViewModel) {
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Category:", color = Color.LightGray, fontSize = 11.sp)
-                        val cats = listOf("Study", "Coding", "Work", "Personal")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Domain Category:", color = Color.LightGray, fontSize = 11.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val cats = remember { EducationalDomains.all.map { it.id } + "Personal" }
                         cats.forEach { cat ->
                             val isSelected = cat == taskCategory
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) AccentBlue else BorderColor)
-                                    .clickable { taskCategory = cat }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(cat, color = Color.White, fontSize = 9.sp)
-                            }
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { taskCategory = cat },
+                                label = { Text(cat, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = BorderColor.copy(alpha = 0.5f),
+                                    labelColor = Color.White,
+                                    selectedContainerColor = AccentBlue,
+                                    selectedLabelColor = Color(0xFF21005D)
+                                )
+                            )
                         }
                     }
 
@@ -1115,9 +1145,11 @@ fun TasksScreen(viewModel: NexusViewModel) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                        modifier = Modifier.testTag("save_task_button")
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .testTag("save_task_button")
                     ) {
-                        Text("Save Task", fontSize = 12.sp)
+                        Text("Save Task", fontSize = 12.sp, color = Color(0xFF21005D), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1411,6 +1443,9 @@ fun ProductivityScreen(viewModel: NexusViewModel) {
 fun StudentCenterScreen(viewModel: NexusViewModel) {
     val assignments by viewModel.assignments.collectAsState()
     val attendanceList by viewModel.attendanceList.collectAsState()
+    val activeMode by viewModel.workspaceMode.collectAsState()
+    val selectedSubField by viewModel.selectedSubField.collectAsState()
+    val activeDomain = EducationalDomains.get(activeMode)
 
     var assignTitle by remember { mutableStateOf("") }
     var assignSubject by remember { mutableStateOf("") }
@@ -1432,7 +1467,40 @@ fun StudentCenterScreen(viewModel: NexusViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Student Control Center", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Student Control Center", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(
+                text = "${activeDomain.emoji} ${activeDomain.title}" +
+                    if (selectedSubField.isNotBlank()) " • $selectedSubField" else "",
+                fontSize = 12.sp,
+                color = activeDomain.accentColor,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        // Quick Domain Subject Suggestions
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Subjects:", color = Color.Gray, fontSize = 11.sp)
+            activeDomain.keySubjects.forEach { subj ->
+                SuggestionChip(
+                    onClick = {
+                        attendSubject = subj
+                        assignSubject = subj
+                    },
+                    label = { Text(subj, fontSize = 11.sp) },
+                    colors = SuggestionChipDefaults.suggestionChipColors(
+                        containerColor = CardBackground,
+                        labelColor = activeDomain.accentColor
+                    )
+                )
+            }
+        }
 
         // 1. Attendance Tracker Card with Canvas Ring
         Card(
@@ -1736,33 +1804,37 @@ fun CareerCenterScreen(viewModel: NexusViewModel, onNavigate: (String) -> Unit) 
     ) {
         Text("Career Accelerator Center", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
 
-        // Preset Roadmap Trigger cards (AI Prompt Triggers)
-        Text("AI-Powered Roadmap Generators", color = AccentBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        // Preset Roadmap Trigger cards for ALL Educational Domains
+        Text("AI-Powered Domain Roadmaps (${EducationalDomains.all.size})", color = AccentBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val templates = listOf(
-                Pair("Become a Full-Stack Developer", "I want to become a Full Stack Developer."),
-                Pair("Start Ethical Hacking Roadmap", "How should I start learning Cybersecurity and ethical hacking?")
-            )
-            templates.forEach { tmpl ->
+            EducationalDomains.all.forEach { domain ->
                 Card(
                     modifier = Modifier
-                        .width(200.dp)
+                        .width(210.dp)
                         .clickable {
-                            viewModel.sendChatMessage(tmpl.second)
+                            viewModel.setWorkspaceMode(domain.id)
+                            viewModel.sendChatMessage(domain.roadmapPrompt)
                             onNavigate("ai_chat")
                         }
-                        .premiumCardBorder(),
-                    colors = CardDefaults.cardColors(containerColor = CardBackground)
+                        .border(1.dp, domain.accentColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp)),
+                    colors = CardDefaults.cardColors(containerColor = CardBackground),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = "Generate", tint = AccentPurple, modifier = Modifier.size(20.dp))
-                        Text(tmpl.first, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("Ask AI Chat to generate milestones.", color = Color.Gray, fontSize = 10.sp)
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(domain.emoji, fontSize = 18.sp)
+                            Text(domain.id, color = domain.accentColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(domain.roadmapTitle, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(domain.tagline, color = Color.Gray, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

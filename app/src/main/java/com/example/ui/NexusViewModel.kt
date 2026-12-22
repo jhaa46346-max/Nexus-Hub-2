@@ -20,7 +20,7 @@ data class ChatMessage(
 class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
 
     // --- Authentication State ---
-    private val _isLoggedIn = MutableStateFlow(true) // Start logged in for seamless demo UX
+    private val _isLoggedIn = MutableStateFlow(false) // Start logged out so user goes through login/signup
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
     private val _currentUser = MutableStateFlow("Developer Student")
@@ -29,10 +29,24 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
     private val _userEmail = MutableStateFlow("student@nexushub.dev")
     val userEmail: StateFlow<String> = _userEmail.asStateFlow()
 
-    // --- Workspace Mode ---
-    // Modes: "Study", "Coding", "Placement", "Cybersecurity", "Freelancing"
+    private val _authProvider = MutableStateFlow("Email")
+    val authProvider: StateFlow<String> = _authProvider.asStateFlow()
+
+    private val _isTwoFactorEnabled = MutableStateFlow(true) // Enabled by default for advanced security demo
+    val isTwoFactorEnabled: StateFlow<Boolean> = _isTwoFactorEnabled.asStateFlow()
+
+    private val _twoFactorMethod = MutableStateFlow("SMS / Email OTP")
+    val twoFactorMethod: StateFlow<String> = _twoFactorMethod.asStateFlow()
+
+    // --- Workspace Mode & Educational Domain Field ---
+    // Modes cover all EducationalDomains IDs (Study, School K-12, Engineering, Coding, AI & Data,
+    // Cybersecurity, Medical, Science, Agriculture, Commerce, Management, Law, Arts & Humanities,
+    // Design, Media, Teaching, Hospitality, Exams Prep, Placement, Freelancing)
     private val _workspaceMode = MutableStateFlow("Study")
     val workspaceMode: StateFlow<String> = _workspaceMode.asStateFlow()
+
+    private val _selectedSubField = MutableStateFlow("")
+    val selectedSubField: StateFlow<String> = _selectedSubField.asStateFlow()
 
     // --- Universal Search ---
     private val _searchQuery = MutableStateFlow("")
@@ -95,10 +109,19 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
     }
 
     // --- Auth Actions ---
-    fun login(email: String, name: String) {
+    fun login(email: String, name: String, provider: String = "Email") {
         _userEmail.value = email
         _currentUser.value = name.ifBlank { "User" }
+        _authProvider.value = provider
         _isLoggedIn.value = true
+    }
+
+    fun setTwoFactorEnabled(enabled: Boolean) {
+        _isTwoFactorEnabled.value = enabled
+    }
+
+    fun setTwoFactorMethod(method: String) {
+        _twoFactorMethod.value = method
     }
 
     fun logout() {
@@ -107,7 +130,14 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
 
     // --- Workspace Selector ---
     fun setWorkspaceMode(mode: String) {
-        _workspaceMode.value = mode
+        if (_workspaceMode.value != mode) {
+            _workspaceMode.value = mode
+            _selectedSubField.value = ""
+        }
+    }
+
+    fun setSelectedSubField(field: String) {
+        _selectedSubField.value = if (_selectedSubField.value == field) "" else field
     }
 
     fun setSearchQuery(query: String) {
@@ -313,11 +343,13 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
 
         _chatLoading.value = true
         viewModelScope.launch {
+            val activeDomain = EducationalDomains.get(_workspaceMode.value)
+            val fieldContext = if (_selectedSubField.value.isNotBlank()) " (Specialization: ${_selectedSubField.value})" else ""
             val systemPrompt = """
-                You are Gemini 2.5 Pro acting as the central AI Assistant for Nexus Hub.
-                The user's current Workspace Mode is: ${_workspaceMode.value}.
-                Help them organize their notes, generate structured learning schedules, build roadmaps, or outline strategies.
-                When generating a roadmap or exam schedule, structure it beautifully using Markdown with clear emojis, bullet points, and headers.
+                You are the central AI Assistant for Nexus Hub.
+                The user's current Educational Domain is: ${activeDomain.title}$fieldContext.
+                Help them organize their notes, generate structured learning schedules, build roadmaps, or outline strategies tailored to ${activeDomain.title}.
+                When generating a roadmap or exam schedule, structure it clearly using Markdown with emojis, bullet points, and headers.
                 Keep responses concise, clear, and highly professional.
             """.trimIndent()
 
