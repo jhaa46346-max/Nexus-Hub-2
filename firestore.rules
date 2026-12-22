@@ -1,0 +1,257 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTime(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        data.workspaceMode is string && data.workspaceMode.size() >= 1 && data.workspaceMode.size() <= 64 &&
+        (!('selectedSubField' in data) || (data.selectedSubField is string && data.selectedSubField.size() <= 100)) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidNote(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.content is string && data.content.size() <= 20000 &&
+        data.notebook is string && data.notebook.size() >= 1 && data.notebook.size() <= 64 &&
+        data.pinned is bool &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidTask(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.deadline is string && data.deadline.size() <= 100 &&
+        data.priority in ['High', 'Medium', 'Low'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
+        data.completed is bool &&
+        data.workspaceMode is string && data.workspaceMode.size() >= 1 && data.workspaceMode.size() <= 64 &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidHabit(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        data.completedDatesStr is string && data.completedDatesStr.size() <= 10000 &&
+        data.streak is int && data.streak >= 0 && data.streak <= 100000 &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidFavorite(data) {
+      return data.url is string && data.url.size() >= 1 && data.url.size() <= 500 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidAssignment(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        data.deadline is string && data.deadline.size() <= 100 &&
+        data.completed is bool &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        data.attended is int && data.attended >= 0 && data.attended <= 10000 &&
+        data.total is int && data.total >= data.attended && data.total <= 10000 &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidInternship(data) {
+      return data.company is string && data.company.size() >= 1 && data.company.size() <= 150 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 150 &&
+        data.status in ['Applied', 'Interviewing', 'Offer', 'Rejected'] &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        data.appliedDate is string && data.appliedDate.size() <= 64 &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    // --- User Profile (PII owner-isolated) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'workspaceMode', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'workspaceMode', 'selectedSubField', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'workspaceMode', 'selectedSubField', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- Notes Subcollection ---
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(noteId) &&
+          incoming().keys().hasAll(['title', 'content', 'notebook', 'pinned', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['title', 'content', 'notebook', 'pinned', 'createdAt', 'updatedAt']) &&
+          isValidNote(incoming());
+
+        allow update: if isOwner(userId) && isValidId(noteId) &&
+          isValidNote(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'notebook', 'pinned', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      // --- Tasks Subcollection ---
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(taskId) &&
+          incoming().keys().hasAll(['title', 'description', 'deadline', 'priority', 'category', 'completed', 'workspaceMode', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['title', 'description', 'deadline', 'priority', 'category', 'completed', 'workspaceMode', 'createdAt', 'updatedAt']) &&
+          isValidTask(incoming());
+
+        allow update: if isOwner(userId) && isValidId(taskId) &&
+          isValidTask(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'deadline', 'priority', 'category', 'completed', 'workspaceMode', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      // --- Habits Subcollection ---
+      match /habits/{habitId} {
+        allow get: if isOwner(userId) && isValidId(habitId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(habitId) &&
+          incoming().keys().hasAll(['name', 'completedDatesStr', 'streak', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['name', 'completedDatesStr', 'streak', 'createdAt', 'updatedAt']) &&
+          isValidHabit(incoming());
+
+        allow update: if isOwner(userId) && isValidId(habitId) &&
+          isValidHabit(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'completedDatesStr', 'streak', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(habitId);
+      }
+
+      // --- Favorite Resources Subcollection ---
+      match /favorites/{favId} {
+        allow get: if isOwner(userId) && isValidId(favId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(favId) &&
+          incoming().keys().hasAll(['url', 'title', 'category', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['url', 'title', 'category', 'createdAt', 'updatedAt']) &&
+          isValidFavorite(incoming());
+
+        allow update: if isOwner(userId) && isValidId(favId) &&
+          isValidFavorite(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['url', 'title', 'category', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(favId);
+      }
+
+      // --- Assignments Subcollection ---
+      match /assignments/{assignmentId} {
+        allow get: if isOwner(userId) && isValidId(assignmentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(assignmentId) &&
+          incoming().keys().hasAll(['title', 'subject', 'deadline', 'completed', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['title', 'subject', 'deadline', 'completed', 'createdAt', 'updatedAt']) &&
+          isValidAssignment(incoming());
+
+        allow update: if isOwner(userId) && isValidId(assignmentId) &&
+          isValidAssignment(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'deadline', 'completed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(assignmentId);
+      }
+
+      // --- Attendance Subcollection ---
+      match /attendance/{attendanceId} {
+        allow get: if isOwner(userId) && isValidId(attendanceId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(attendanceId) &&
+          incoming().keys().hasAll(['subject', 'attended', 'total', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['subject', 'attended', 'total', 'createdAt', 'updatedAt']) &&
+          isValidAttendance(incoming());
+
+        allow update: if isOwner(userId) && isValidId(attendanceId) &&
+          isValidAttendance(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'attended', 'total', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(attendanceId);
+      }
+
+      // --- Internship Applications Subcollection ---
+      match /internships/{applicationId} {
+        allow get: if isOwner(userId) && isValidId(applicationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(applicationId) &&
+          incoming().keys().hasAll(['company', 'role', 'status', 'notes', 'appliedDate', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['company', 'role', 'status', 'notes', 'appliedDate', 'createdAt', 'updatedAt']) &&
+          isValidInternship(incoming());
+
+        allow update: if isOwner(userId) && isValidId(applicationId) &&
+          isValidInternship(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['company', 'role', 'status', 'notes', 'appliedDate', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(applicationId);
+      }
+    }
+  }
+}

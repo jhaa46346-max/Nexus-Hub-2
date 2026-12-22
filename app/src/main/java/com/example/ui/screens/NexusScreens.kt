@@ -195,7 +195,7 @@ fun DashboardScreen(viewModel: NexusViewModel, onNavigate: (String) -> Unit) {
             DashboardWidgetsSection(
                 mode = currentMode,
                 viewModel = viewModel,
-                tasks = tasks.filter { !it.isCompleted && (it.workspaceMode == currentMode || it.workspaceMode == "General") },
+                tasks = tasks.filter { !it.completed && (it.workspaceMode == currentMode || it.workspaceMode == "General") },
                 favorites = favoriteResources,
                 onNavigate = onNavigate
             )
@@ -262,8 +262,8 @@ fun WorkspaceSelectorRow(
 @Composable
 fun SearchResultsSection(
     query: String,
-    notes: List<NoteEntity>,
-    tasks: List<TaskEntity>,
+    notes: List<NoteDoc>,
+    tasks: List<TaskDoc>,
     onNavigate: (String) -> Unit
 ) {
     val filteredNotes = notes.filter { it.title.contains(query, ignoreCase = true) || it.content.contains(query, ignoreCase = true) }
@@ -319,8 +319,8 @@ fun SearchResultsSection(
 fun DashboardWidgetsSection(
     mode: String,
     viewModel: NexusViewModel,
-    tasks: List<TaskEntity>,
-    favorites: List<FavoriteResourceEntity>,
+    tasks: List<TaskDoc>,
+    favorites: List<FavoriteResourceDoc>,
     onNavigate: (String) -> Unit
 ) {
     val timeLeft by viewModel.pomodoroTimeLeft.collectAsState()
@@ -981,9 +981,9 @@ fun NotesScreen(viewModel: NexusViewModel) {
                                 Row {
                                     IconButton(onClick = { viewModel.togglePinNote(note) }) {
                                         Icon(
-                                            imageVector = if (note.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                            imageVector = if (note.pinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
                                             contentDescription = "Pin Note",
-                                            tint = if (note.isPinned) AccentOrange else Color.Gray,
+                                            tint = if (note.pinned) AccentOrange else Color.Gray,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -1181,7 +1181,7 @@ fun TasksScreen(viewModel: NexusViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Checkbox(
-                                checked = task.isCompleted,
+                                checked = task.completed,
                                 onCheckedChange = { viewModel.toggleTaskComplete(task) },
                                 colors = CheckboxDefaults.colors(checkedColor = AccentBlue)
                             )
@@ -1189,11 +1189,11 @@ fun TasksScreen(viewModel: NexusViewModel) {
                             Column(modifier = Modifier.weight(1.0f)) {
                                 Text(
                                     text = task.title,
-                                    color = if (task.isCompleted) Color.Gray else Color.White,
+                                    color = if (task.completed) Color.Gray else Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
                                     modifier = Modifier.drawBehind {
-                                        if (task.isCompleted) {
+                                        if (task.completed) {
                                             drawLine(
                                                 color = Color.Gray,
                                                 start = androidx.compose.ui.geometry.Offset(0f, size.height / 2),
@@ -1656,14 +1656,14 @@ fun StudentCenterScreen(viewModel: NexusViewModel) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Checkbox(
-                                    checked = assign.isCompleted,
+                                    checked = assign.completed,
                                     onCheckedChange = { viewModel.toggleAssignmentComplete(assign) },
                                     colors = CheckboxDefaults.colors(checkedColor = AccentBlue)
                                 )
                                 Column {
                                     Text(
                                         assign.title,
-                                        color = if (assign.isCompleted) Color.Gray else Color.White,
+                                        color = if (assign.completed) Color.Gray else Color.White,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
                                     )
@@ -2195,7 +2195,7 @@ fun AnalyticsScreen(viewModel: NexusViewModel) {
         Text("Workspace Analytics", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
 
         // 1. Task Completion Arc Widget (Doughnut Chart)
-        val completedCount = tasks.count { it.isCompleted }
+        val completedCount = tasks.count { it.completed }
         val totalTasks = tasks.size
         val completionRatio = if (totalTasks > 0) completedCount.toFloat() / totalTasks.toFloat() else 0.0f
 

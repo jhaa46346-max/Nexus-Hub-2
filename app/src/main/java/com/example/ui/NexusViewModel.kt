@@ -1,47 +1,67 @@
 package com.example.ui
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.api.GeminiClient
-import com.example.data.*
+import com.example.data.AssignmentDoc
+import com.example.data.AttendanceDoc
+import com.example.data.EducationalDomains
+import com.example.data.FavoriteResourceDoc
+import com.example.data.HabitDoc
+import com.example.data.InternshipDoc
+import com.example.data.NexusFirestoreRepository
+import com.example.data.NoteDoc
+import com.example.data.TaskDoc
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-// Simple UI Chat Message helper
 data class ChatMessage(
     val text: String,
     val isUser: Boolean,
     val timestamp: Long = System.currentTimeMillis()
 )
 
-class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
 
-    // --- Authentication State ---
-    private val _isLoggedIn = MutableStateFlow(false) // Start logged out so user goes through login/signup
-    val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
+class NexusViewModel(
+    private val repository: NexusFirestoreRepository,
+    val currentUserId: String,
+    initialDisplayName: String,
+    initialEmail: String
+) : ViewModel() {
 
-    private val _currentUser = MutableStateFlow("Developer Student")
+    private companion object {
+        const val TAG = "NexusViewModel"
+        const val STOP_TIMEOUT_MS = 5000L
+    }
+
+    // --- User Identity State ---
+    private val _currentUser = MutableStateFlow(initialDisplayName.ifBlank { "Student" })
     val currentUser: StateFlow<String> = _currentUser.asStateFlow()
 
-    private val _userEmail = MutableStateFlow("student@nexushub.dev")
+    private val _userEmail = MutableStateFlow(initialEmail)
     val userEmail: StateFlow<String> = _userEmail.asStateFlow()
 
-    private val _authProvider = MutableStateFlow("Email")
+    private val _authProvider = MutableStateFlow("Google")
     val authProvider: StateFlow<String> = _authProvider.asStateFlow()
 
-    private val _isTwoFactorEnabled = MutableStateFlow(true) // Enabled by default for advanced security demo
-    val isTwoFactorEnabled: StateFlow<Boolean> = _isTwoFactorEnabled.asStateFlow()
-
-    private val _twoFactorMethod = MutableStateFlow("SMS / Email OTP")
-    val twoFactorMethod: StateFlow<String> = _twoFactorMethod.asStateFlow()
-
     // --- Workspace Mode & Educational Domain Field ---
-    // Modes cover all EducationalDomains IDs (Study, School K-12, Engineering, Coding, AI & Data,
-    // Cybersecurity, Medical, Science, Agriculture, Commerce, Management, Law, Arts & Humanities,
-    // Design, Media, Teaching, Hospitality, Exams Prep, Placement, Freelancing)
     private val _workspaceMode = MutableStateFlow("Study")
     val workspaceMode: StateFlow<String> = _workspaceMode.asStateFlow()
 
@@ -52,36 +72,60 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    // --- Flow States from Room ---
-    val notes: StateFlow<List<NoteEntity>> = repository.allNotes
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // --- User-facing Error Banner / Snackbar ---
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    val tasks: StateFlow<List<TaskEntity>> = repository.allTasks
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    fun clearError() {
+        _errorMessage.value = null
+    }
 
-    val habits: StateFlow<List<HabitEntity>> = repository.allHabits
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // --- Two-Tier Flow Error Unwrapping ---
+    private fun <T> Flow<List<T>>.toUiStateFlow(label: String): StateFlow<UiState<List<T>>> =
+        this.map<List<T>, UiState<List<T>>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing $label", rootError)
+                emit(UiState.Error(rootError.message ?: "Failed to load $label."))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                initialValue = UiState.Loading
+            )
 
-    val favoriteResources: StateFlow<List<FavoriteResourceEntity>> = repository.favoriteResources
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val notesState: StateFlow<UiState<List<NoteDoc>>> = repository.observeNotes().toUiStateFlow("notes")
+    val tasksState: StateFlow<UiState<List<TaskDoc>>> = repository.observeTasks().toUiStateFlow("tasks")
+    val habitsState: StateFlow<UiState<List<HabitDoc>>> = repository.observeHabits().toUiStateFlow("habits")
+    val favoritesState: StateFlow<UiState<List<FavoriteResourceDoc>>> = repository.observeFavorites().toUiStateFlow("favorites")
+    val assignmentsState: StateFlow<UiState<List<AssignmentDoc>>> = repository.observeAssignments().toUiStateFlow("assignments")
+    val attendanceState: StateFlow<UiState<List<AttendanceDoc>>> = repository.observeAttendance().toUiStateFlow("attendance")
+    val internshipsState: StateFlow<UiState<List<InternshipDoc>>> = repository.observeInternships().toUiStateFlow("internships")
 
-    val assignments: StateFlow<List<AssignmentEntity>> = repository.allAssignments
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private fun <T> StateFlow<UiState<List<T>>>.toListFlow(): StateFlow<List<T>> =
+        this.map { state -> if (state is UiState.Success) state.data else emptyList() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
-    val attendanceList: StateFlow<List<AttendanceEntity>> = repository.allAttendance
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val internshipApplications: StateFlow<List<InternshipApplicationEntity>> = repository.allInternshipApplications
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val notes: StateFlow<List<NoteDoc>> = notesState.toListFlow()
+    val tasks: StateFlow<List<TaskDoc>> = tasksState.toListFlow()
+    val habits: StateFlow<List<HabitDoc>> = habitsState.toListFlow()
+    val favoriteResources: StateFlow<List<FavoriteResourceDoc>> = favoritesState.toListFlow()
+    val assignments: StateFlow<List<AssignmentDoc>> = assignmentsState.toListFlow()
+    val attendanceList: StateFlow<List<AttendanceDoc>> = attendanceState.toListFlow()
+    val internshipApplications: StateFlow<List<InternshipDoc>> = internshipsState.toListFlow()
 
     // --- Pomodoro Timer State ---
-    private val _pomodoroTimeLeft = MutableStateFlow(1500) // 25 minutes default
+    private val _pomodoroTimeLeft = MutableStateFlow(1500)
     val pomodoroTimeLeft: StateFlow<Int> = _pomodoroTimeLeft.asStateFlow()
 
     private val _pomodoroIsRunning = MutableStateFlow(false)
     val pomodoroIsRunning: StateFlow<Boolean> = _pomodoroIsRunning.asStateFlow()
 
-    private val _pomodoroMode = MutableStateFlow("Work") // "Work", "Break"
+    private val _pomodoroMode = MutableStateFlow("Work")
     val pomodoroMode: StateFlow<String> = _pomodoroMode.asStateFlow()
 
     private var pomodoroJob: Job? = null
@@ -89,7 +133,10 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
     // --- AI Assistant Chat State ---
     private val _chatMessages = MutableStateFlow<List<ChatMessage>>(
         listOf(
-            ChatMessage("Hi! I'm your Nexus Hub AI Assistant, powered by Gemini 2.5 Pro. Ask me to generate a roadmap, revision plan, or help organize your workspace!", false)
+            ChatMessage(
+                "Hi! I'm your Nexus Hub AI Assistant. Pick any of the 20 educational domains and ask me for a roadmap, revision plan, or study guide!",
+                false
+            )
         )
     )
     val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
@@ -98,34 +145,29 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
     val chatLoading: StateFlow<Boolean> = _chatLoading.asStateFlow()
 
     init {
-        // Pre-populate data on fresh install if empty
+        // Ensure Firestore user profile exists and sync domain preferences
         viewModelScope.launch {
-            notes.firstOrNull()?.let {
-                if (it.isEmpty()) {
-                    prepopulateDatabase()
-                }
-            }
+            repository.ensureUserProfile(initialDisplayName, initialEmail, _workspaceMode.value)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to initialize profile." }
         }
-    }
-
-    // --- Auth Actions ---
-    fun login(email: String, name: String, provider: String = "Email") {
-        _userEmail.value = email
-        _currentUser.value = name.ifBlank { "User" }
-        _authProvider.value = provider
-        _isLoggedIn.value = true
-    }
-
-    fun setTwoFactorEnabled(enabled: Boolean) {
-        _isTwoFactorEnabled.value = enabled
-    }
-
-    fun setTwoFactorMethod(method: String) {
-        _twoFactorMethod.value = method
-    }
-
-    fun logout() {
-        _isLoggedIn.value = false
+        viewModelScope.launch {
+            repository.observeProfile()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Error observing profile", firestoreError ?: error)
+                }
+                .collect { profile ->
+                    if (profile != null) {
+                        if (profile.displayName.isNotBlank()) _currentUser.value = profile.displayName
+                        if (profile.email.isNotBlank()) _userEmail.value = profile.email
+                        if (profile.workspaceMode.isNotBlank()) _workspaceMode.value = profile.workspaceMode
+                        _selectedSubField.value = profile.selectedSubField
+                    }
+                }
+        }
     }
 
     // --- Workspace Selector ---
@@ -133,11 +175,20 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
         if (_workspaceMode.value != mode) {
             _workspaceMode.value = mode
             _selectedSubField.value = ""
+            viewModelScope.launch {
+                repository.updateDomainPreferences(mode, "")
+                    .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Could not save domain." }
+            }
         }
     }
 
     fun setSelectedSubField(field: String) {
-        _selectedSubField.value = if (_selectedSubField.value == field) "" else field
+        val next = if (_selectedSubField.value == field) "" else field
+        _selectedSubField.value = next
+        viewModelScope.launch {
+            repository.updateDomainPreferences(_workspaceMode.value, next)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Could not save field." }
+        }
     }
 
     fun setSearchQuery(query: String) {
@@ -147,77 +198,75 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
     // --- Note Actions ---
     fun createNote(title: String, content: String, notebook: String) {
         viewModelScope.launch {
-            repository.insertNote(NoteEntity(title = title, content = content, notebook = notebook))
+            repository.addNote(title, content, notebook)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to save note." }
         }
     }
 
-    fun togglePinNote(note: NoteEntity) {
+    fun togglePinNote(note: NoteDoc) {
         viewModelScope.launch {
-            repository.updateNote(note.copy(isPinned = !note.isPinned))
+            repository.setNotePinned(note.id, !note.pinned)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to update note." }
         }
     }
 
-    fun deleteNote(noteId: Int) {
+    fun deleteNote(noteId: String) {
         viewModelScope.launch {
-            repository.deleteNoteById(noteId)
+            repository.deleteNote(noteId)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to delete note." }
         }
     }
 
     // --- Task Actions ---
     fun createTask(title: String, description: String, deadline: String, priority: String, category: String, mode: String) {
         viewModelScope.launch {
-            repository.insertTask(
-                TaskEntity(
-                    title = title,
-                    description = description,
-                    deadline = deadline,
-                    priority = priority,
-                    category = category,
-                    workspaceMode = mode
-                )
-            )
+            repository.addTask(title, description, deadline, priority, category, mode)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to save task." }
         }
     }
 
-    fun toggleTaskComplete(task: TaskEntity) {
+    fun toggleTaskComplete(task: TaskDoc) {
         viewModelScope.launch {
-            repository.updateTask(task.copy(isCompleted = !task.isCompleted))
+            repository.setTaskCompleted(task.id, !task.completed)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to update task." }
         }
     }
 
-    fun deleteTask(taskId: Int) {
+    fun deleteTask(taskId: String) {
         viewModelScope.launch {
-            repository.deleteTaskById(taskId)
+            repository.deleteTask(taskId)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to delete task." }
         }
     }
 
     // --- Habit Actions ---
     fun createHabit(name: String) {
         viewModelScope.launch {
-            repository.insertHabit(HabitEntity(name = name))
+            repository.addHabit(name)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to add habit." }
         }
     }
 
-    fun toggleHabitToday(habit: HabitEntity, todayStr: String) {
+    fun toggleHabitToday(habit: HabitDoc, todayStr: String) {
         viewModelScope.launch {
             val dates = habit.completedDatesStr.split(",").filter { it.isNotBlank() }.toMutableList()
-            val newDatesStr: String
-            val newStreak: Int
+            val newStreak: Long
             if (dates.contains(todayStr)) {
                 dates.remove(todayStr)
-                newStreak = (habit.streak - 1).coerceAtLeast(0)
+                newStreak = (habit.streak - 1L).coerceAtLeast(0L)
             } else {
                 dates.add(todayStr)
-                newStreak = habit.streak + 1
+                newStreak = habit.streak + 1L
             }
-            newDatesStr = dates.joinToString(",")
-            repository.updateHabit(habit.copy(completedDatesStr = newDatesStr, streak = newStreak))
+            repository.updateHabitProgress(habit.id, dates.joinToString(","), newStreak)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to update habit." }
         }
     }
 
-    fun deleteHabit(habitId: Int) {
+    fun deleteHabit(habitId: String) {
         viewModelScope.launch {
-            repository.deleteHabitById(habitId)
+            repository.deleteHabit(habitId)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to delete habit." }
         }
     }
 
@@ -225,81 +274,83 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
     fun toggleFavoriteResource(url: String, title: String, category: String) {
         viewModelScope.launch {
             val exists = favoriteResources.value.any { it.url == url }
-            if (exists) {
-                repository.deleteFavoriteResource(url)
+            val result = if (exists) {
+                repository.removeFavoriteByUrl(url)
             } else {
-                repository.insertFavoriteResource(FavoriteResourceEntity(url, title, category))
+                repository.addFavorite(url, title, category)
             }
+            result.onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to update favorite." }
         }
     }
 
     // --- Assignment Actions ---
     fun createAssignment(title: String, subject: String, deadline: String) {
         viewModelScope.launch {
-            repository.insertAssignment(AssignmentEntity(title = title, subject = subject, deadline = deadline))
+            repository.addAssignment(title, subject, deadline)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to add assignment." }
         }
     }
 
-    fun toggleAssignmentComplete(assignment: AssignmentEntity) {
+    fun toggleAssignmentComplete(assignment: AssignmentDoc) {
         viewModelScope.launch {
-            repository.updateAssignment(assignment.copy(isCompleted = !assignment.isCompleted))
+            repository.setAssignmentCompleted(assignment.id, !assignment.completed)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to update assignment." }
         }
     }
 
-    fun deleteAssignment(id: Int) {
+    fun deleteAssignment(id: String) {
         viewModelScope.launch {
-            repository.deleteAssignmentById(id)
+            repository.deleteAssignment(id)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to delete assignment." }
         }
     }
 
     // --- Attendance Actions ---
     fun createAttendance(subject: String) {
         viewModelScope.launch {
-            repository.insertAttendance(AttendanceEntity(subject = subject, attended = 0, total = 0))
+            repository.addAttendance(subject)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to add subject." }
         }
     }
 
-    fun incrementAttendance(attendance: AttendanceEntity, attended: Boolean) {
+    fun incrementAttendance(attendance: AttendanceDoc, attended: Boolean) {
         viewModelScope.launch {
-            val newAttended = if (attended) attendance.attended + 1 else attendance.attended
-            repository.updateAttendance(attendance.copy(attended = newAttended, total = attendance.total + 1))
+            val newAttended = if (attended) attendance.attended + 1L else attendance.attended
+            repository.updateAttendanceCounts(attendance.id, newAttended, attendance.total + 1L)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to update attendance." }
         }
     }
 
-    fun deleteAttendance(id: Int) {
+    fun deleteAttendance(id: String) {
         viewModelScope.launch {
-            repository.deleteAttendanceById(id)
+            repository.deleteAttendance(id)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to delete attendance." }
         }
     }
 
     // --- Internship Actions ---
     fun createInternshipApplication(company: String, role: String, status: String, notes: String, appliedDate: String) {
         viewModelScope.launch {
-            repository.insertInternshipApplication(
-                InternshipApplicationEntity(
-                    company = company,
-                    role = role,
-                    status = status,
-                    notes = notes,
-                    appliedDate = appliedDate
-                )
-            )
+            repository.addInternship(company, role, status, notes, appliedDate)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to save application." }
         }
     }
 
-    fun updateInternshipStatus(app: InternshipApplicationEntity, newStatus: String) {
+    fun updateInternshipStatus(app: InternshipDoc, newStatus: String) {
         viewModelScope.launch {
-            repository.updateInternshipApplication(app.copy(status = newStatus))
+            repository.updateInternshipStatus(app.id, newStatus)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to update status." }
         }
     }
 
-    fun deleteInternshipApplication(id: Int) {
+    fun deleteInternshipApplication(id: String) {
         viewModelScope.launch {
-            repository.deleteInternshipApplicationById(id)
+            repository.deleteInternship(id)
+                .onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Failed to delete application." }
         }
     }
 
-    // --- Pomodoro Action Implementations ---
+    // --- Pomodoro Timer ---
     fun startPomodoro() {
         if (_pomodoroIsRunning.value) return
         _pomodoroIsRunning.value = true
@@ -308,14 +359,13 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
                 delay(1000)
                 _pomodoroTimeLeft.value -= 1
             }
-            // Toggle work/break mode automatically when finished
             _pomodoroIsRunning.value = false
             if (_pomodoroMode.value == "Work") {
                 _pomodoroMode.value = "Break"
-                _pomodoroTimeLeft.value = 300 // 5 minutes break
+                _pomodoroTimeLeft.value = 300
             } else {
                 _pomodoroMode.value = "Work"
-                _pomodoroTimeLeft.value = 1500 // 25 minutes work
+                _pomodoroTimeLeft.value = 1500
             }
         }
     }
@@ -335,13 +385,12 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
         _pomodoroTimeLeft.value = minutes * 60
     }
 
-    // --- AI Chat Actions ---
+    // --- AI Chat ---
     fun sendChatMessage(text: String) {
         if (text.isBlank()) return
-        val userMsg = ChatMessage(text, true)
-        _chatMessages.value = _chatMessages.value + userMsg
-
+        _chatMessages.value = _chatMessages.value + ChatMessage(text, true)
         _chatLoading.value = true
+
         viewModelScope.launch {
             val activeDomain = EducationalDomains.get(_workspaceMode.value)
             val fieldContext = if (_selectedSubField.value.isNotBlank()) " (Specialization: ${_selectedSubField.value})" else ""
@@ -356,76 +405,12 @@ class NexusViewModel(private val repository: NexusRepository) : ViewModel() {
             val aiResponse = GeminiClient.generateContent(text, systemPrompt)
             _chatMessages.value = _chatMessages.value + ChatMessage(aiResponse, false)
             _chatLoading.value = false
-
-            // Smart Integration: If user asks for tasks or schedules, dynamically suggest/add items if possible!
-            checkForAutoActions(text, aiResponse)
-        }
-    }
-
-    // Auto-create items based on Gemini response context
-    private fun checkForAutoActions(userPrompt: String, aiResponse: String) {
-        val lowerPrompt = userPrompt.lowercase()
-        viewModelScope.launch {
-            if (lowerPrompt.contains("operating system") || lowerPrompt.contains("exam")) {
-                // Pre-create relevant tasks
-                repository.insertTask(TaskEntity(title = "OS Exam Revision: Process Mgmt", description = "Revise Scheduling & Lifecycle", deadline = "2 days", priority = "High", category = "Study", workspaceMode = "Study"))
-                repository.insertTask(TaskEntity(title = "OS Exam Revision: Memory Mgmt", description = "Revise Paging & Segmentation", deadline = "3 days", priority = "High", category = "Study", workspaceMode = "Study"))
-            } else if (lowerPrompt.contains("full stack") || lowerPrompt.contains("developer")) {
-                repository.insertTask(TaskEntity(title = "Milestone: Learn React & Tailwind", description = "Build standard workspace UI elements", deadline = "4 weeks", priority = "Medium", category = "Coding", workspaceMode = "Coding"))
-                repository.insertTask(TaskEntity(title = "Milestone: Express APIs & MongoDB", description = "Configure local servers and databases", deadline = "8 weeks", priority = "High", category = "Coding", workspaceMode = "Coding"))
-            }
         }
     }
 
     fun clearChat() {
         _chatMessages.value = listOf(
-            ChatMessage("Chat history cleared. How can I assist you with your workspaces today?", false)
+            ChatMessage("Chat history cleared. How can I assist you with your educational domains today?", false)
         )
-    }
-
-    // --- Database Prepopulation ---
-    private suspend fun prepopulateDatabase() {
-        // Standard Study notes
-        repository.insertNote(NoteEntity(title = "Operating Systems Prep", content = "Important Qs:\n1. Process states: New, Ready, Running, Waiting, Terminated.\n2. Virtual Memory: Thrashing occurs when a process spends more time paging than executing.", notebook = "Exam prep", isPinned = true))
-        repository.insertNote(NoteEntity(title = "Freelance Project Checklist", content = "- UI Design in Figma\n- Set up Git repo & issue board\n- Dockerize container services", notebook = "Freelancing", isPinned = false))
-
-        // Standard Tasks for multiple modes
-        repository.insertTask(TaskEntity(title = "Revise Process Scheduling", description = "Solve FCFS & Round Robin problems", deadline = "Tomorrow", priority = "High", category = "Study", workspaceMode = "Study"))
-        repository.insertTask(TaskEntity(title = "Review TryHackMe Linux Room", description = "Complete privilege escalation walkthroughs", deadline = "3 days", priority = "Medium", category = "Cybersecurity", workspaceMode = "Cybersecurity"))
-        repository.insertTask(TaskEntity(title = "Code DSA Linked Lists", description = "Practice reverse, middle, & cycle detections", deadline = "Today", priority = "High", category = "Coding", workspaceMode = "Coding"))
-        repository.insertTask(TaskEntity(title = "Draft Upwork Proposal", description = "Write custom pitch for AI development request", deadline = "5 days", priority = "Low", category = "Freelancing", workspaceMode = "Freelancing"))
-
-        // Standard Habits
-        repository.insertHabit(HabitEntity(name = "1 Hour LeetCode", streak = 5))
-        repository.insertHabit(HabitEntity(name = "Read Documentation", streak = 2))
-
-        // Standard Resource Favorites
-        repository.insertFavoriteResource(FavoriteResourceEntity("https://github.com", "GitHub", "Development"))
-        repository.insertFavoriteResource(FavoriteResourceEntity("https://leetcode.com", "LeetCode", "Learning"))
-
-        // Standard Assignments
-        repository.insertAssignment(AssignmentEntity(title = "Computer Networks Lab 3", subject = "Computer Networks", deadline = "12-07-2026", isCompleted = false))
-        repository.insertAssignment(AssignmentEntity(title = "Database Normalization Qs", subject = "DBMS", deadline = "15-07-2026", isCompleted = true))
-
-        // Standard Attendance entries
-        repository.insertAttendance(AttendanceEntity(subject = "Operating Systems", attended = 15, total = 18))
-        repository.insertAttendance(AttendanceEntity(subject = "Software Engineering", attended = 12, total = 12))
-        repository.insertAttendance(AttendanceEntity(subject = "Network Security", attended = 14, total = 16))
-
-        // Standard Internship Applications
-        repository.insertInternshipApplication(InternshipApplicationEntity(company = "Google", role = "Software Engineering Intern", status = "Interviewing", notes = "Round 2 technical coding interview scheduled for next Monday.", appliedDate = "2026-06-25"))
-        repository.insertInternshipApplication(InternshipApplicationEntity(company = "Microsoft", role = "Cloud Developer Intern", status = "Applied", notes = "Submitted resume through university portal.", appliedDate = "2026-07-01"))
-    }
-}
-
-// --- Factory for ViewModel Injection ---
-
-class NexusViewModelFactory(private val repository: NexusRepository) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(NexusViewModel::class.java)) {
-            return NexusViewModel(repository) as T
-        }
-        throw IllegalArgumentException("Unknown ViewModel class")
     }
 }
